@@ -444,14 +444,14 @@ export default function ProfileScreen() {
             </View>
 
             <Text className="font-body text-[12px] text-text-secondary">
-              Masukkan URL server PHP Render (https://...onrender.com/api) atau
-              IP lokal agar sinkron dengan Web Admin &amp; Supabase PostGIS.
+              URL server cloud PHP Vercel + Supabase PostGIS
+              (https://naveats-admin.vercel.app/api).
             </Text>
 
             <TextInput
               value={serverInput}
               onChangeText={setServerInput}
-              placeholder="http://192.168.1.2:8000/api"
+              placeholder="https://naveats-admin.vercel.app/api"
               placeholderTextColor={COLORS.textMuted}
               autoCapitalize="none"
               autoCorrect={false}

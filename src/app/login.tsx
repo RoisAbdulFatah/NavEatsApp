@@ -390,14 +390,14 @@ export default function LoginScreen() {
             </View>
 
             <Text className="font-body text-[12px] text-text-secondary">
-              Masukkan URL server PHP Render (contoh:
-              https://naveats-web-admin.onrender.com/api).
+              Alamat default server cloud Vercel + Supabase sudah terpasang
+              (https://naveats-admin.vercel.app/api).
             </Text>
 
             <TextInput
               value={serverInput}
               onChangeText={setServerInput}
-              placeholder="http://192.168.1.2:8000/api"
+              placeholder="https://naveats-admin.vercel.app/api"
               placeholderTextColor={COLORS.textMuted}
               autoCapitalize="none"
               autoCorrect={false}

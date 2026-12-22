@@ -41,7 +41,18 @@ export async function initializeDatabase(): Promise<void> {
         "SELECT setting_value FROM App_Settings WHERE setting_key = ?",
         ["api_base_url"]
       );
-      cachedApiBaseUrl = row?.setting_value || DEFAULT_API_BASE_URL;
+      if (
+        !row?.setting_value ||
+        row.setting_value.includes("192.168.1.2:8000")
+      ) {
+        cachedApiBaseUrl = DEFAULT_API_BASE_URL;
+        await db.runAsync(
+          "INSERT OR REPLACE INTO App_Settings (setting_key, setting_value) VALUES (?, ?)",
+          ["api_base_url", DEFAULT_API_BASE_URL]
+        );
+      } else {
+        cachedApiBaseUrl = row.setting_value;
+      }
     })();
   }
   return prefsInitPromise;
