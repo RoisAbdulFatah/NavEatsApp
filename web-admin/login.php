@@ -4,7 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/auth.php';
 
 if (currentAdmin()) {
-    header('Location: index.php');
+    header('Location: /index.php');
     exit;
 }
 
@@ -31,13 +31,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             } elseif ($user['role'] !== 'Admin Demo') {
                 $error = 'Akun Pelanggan tidak memiliki akses ke Web Admin. Gunakan aplikasi Mobile Android.';
             } else {
-                $_SESSION['admin_user'] = [
+                setAdminSession([
                     'user_id' => (int) $user['user_id'],
                     'nama' => (string) $user['nama'],
                     'email' => (string) $user['email'],
                     'role' => (string) $user['role'],
-                ];
-                header('Location: index.php');
+                ]);
+                header('Location: /index.php');
                 exit;
             }
         } catch (Throwable $e) {
