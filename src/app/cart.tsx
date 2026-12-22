@@ -96,7 +96,7 @@ export default function CartScreen() {
 
     setSubmitting(true);
     try {
-      const orderId = await createOrder({
+      const res = await createOrder({
         userId: user.user_id,
         restaurantId: cartRestaurant.restaurant_id,
         items: cart,
@@ -109,10 +109,18 @@ export default function CartScreen() {
         catatan: note,
       });
 
+      if (!res.orderId) {
+        Alert.alert(
+          "Gagal Membuat Pesanan",
+          res.error ?? "Server PHP belum terjangkau. Periksa koneksi."
+        );
+        return;
+      }
+
       clearCart();
       router.replace({
         pathname: "/tracking/[id]",
-        params: { id: String(orderId) },
+        params: { id: String(res.orderId) },
       });
     } catch {
       Alert.alert("Gagal", "Terjadi kendala saat menyimpan pesanan.");

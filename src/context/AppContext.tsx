@@ -8,17 +8,18 @@ import React, {
   useState,
 } from "react";
 
+import { DEFAULT_API_BASE_URL } from "@/config/api";
 import { DEFAULT_CAMPUS_CONFIG } from "@/config/campus";
 import {
   clearSession,
   getAllRestaurants,
+  getApiBaseUrl,
   getCampusConfig,
   getCurrentSessionUser,
   initializeDatabase,
-  loginDemoAccount,
   loginUser,
   registerUser,
-  resetDemoDatabase,
+  saveApiBaseUrl,
   saveCampusConfig,
 } from "@/db/database";
 import type {
@@ -29,13 +30,14 @@ import type {
   Restaurant,
   RestaurantWithDistance,
   User,
-  UserRole,
 } from "@/types/models";
 import { enrichRestaurantsWithGIS } from "@/utils/gis";
 
 interface AppContextValue {
   isReady: boolean;
   user: User | null;
+  apiBaseUrl: string;
+  serverConnected: boolean;
   campusConfig: CampusConfig;
   userLocation: Coordinate;
   locationLabel: string;
@@ -46,14 +48,17 @@ interface AppContextValue {
   cartCount: number;
   cartSubtotal: number;
   cartRestaurant: Restaurant | null;
-  login: (email: string, password: string) => Promise<User | null>;
+  login: (
+    email: string,
+    password: string
+  ) => Promise<{ user?: User; error?: string }>;
   register: (params: {
     nama: string;
     email: string;
     password: string;
-    role: UserRole;
   }) => Promise<{ ok: boolean; user?: User; error?: string }>;
   logout: () => Promise<void>;
+  updateApiBaseUrl: (rawUrl: string) => Promise<string>;
   refreshGpsLocation: () => Promise<boolean>;
   updateCampusConfig: (config: CampusConfig) => Promise<void>;
   addToCart: (food: Food, restaurant: Restaurant) => { switchedRestaurant: boolean };
@@ -61,8 +66,7 @@ interface AppContextValue {
   removeFromCart: (foodId: number) => void;
   clearCart: () => void;
   getFoodQtyInCart: (foodId: number) => number;
-  reloadRestaurants: () => Promise<void>;
-  resetDemoData: () => Promise<void>;
+  reloadRestaurants: () => Promise<boolean>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -70,6 +74,8 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isReady, setIsReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [apiBaseUrl, setApiBaseUrl] = useState<string>(DEFAULT_API_BASE_URL);
+  const [serverConnected, setServerConnected] = useState<boolean>(true);
   const [campusConfig, setCampusConfig] = useState<CampusConfig>(
     DEFAULT_CAMPUS_CONFIG
   );
@@ -88,8 +94,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<CartItem[]>([]);
 
   const reloadRestaurants = useCallback(async () => {
-    const list = await getAllRestaurants();
-    setRawRestaurants(list);
+    const result = await getAllRestaurants();
+    setRawRestaurants(result.restaurants);
+    setServerConnected(result.fromServer);
+    return result.fromServer;
   }, []);
 
   const refreshGpsLocation = useCallback(async (): Promise<boolean> => {
@@ -152,13 +160,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         await initializeDatabase();
-        const [sessionUser, savedCampus, restoList] = await Promise.all([
-          getCurrentSessionUser(),
-          getCampusConfig(),
-          getAllRestaurants(),
-        ]);
+        const [savedApiUrl, sessionUser, savedCampus, restoResult] =
+          await Promise.all([
+            getApiBaseUrl(),
+            getCurrentSessionUser(),
+            getCampusConfig(),
+            getAllRestaurants(),
+          ]);
 
         if (!active) return;
+        setApiBaseUrl(savedApiUrl);
         setUser(sessionUser);
         setCampusConfig(savedCampus);
         setUserLocation({
@@ -166,7 +177,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           longitude: savedCampus.longitude,
         });
         setLocationLabel(savedCampus.name);
-        setRawRestaurants(restoList);
+        setRawRestaurants(restoResult.restaurants);
+        setServerConnected(restoResult.fromServer);
       } finally {
         if (active) setIsReady(true);
       }
@@ -183,24 +195,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const login = useCallback(async (email: string, password: string) => {
-    const loggedIn = await loginUser(email, password);
-    if (loggedIn) {
-      setUser(loggedIn);
-      return loggedIn;
+    const res = await loginUser(email, password);
+    if (res.user) {
+      setUser(res.user);
+      const restoResult = await getAllRestaurants();
+      setRawRestaurants(restoResult.restaurants);
+      setServerConnected(restoResult.fromServer);
     }
-    return null;
+    return res;
   }, []);
 
   const register = useCallback(
-    async (params: {
-      nama: string;
-      email: string;
-      password: string;
-      role: UserRole;
-    }) => {
+    async (params: { nama: string; email: string; password: string }) => {
       const res = await registerUser(params);
       if (res.user) {
         setUser(res.user);
+        const restoResult = await getAllRestaurants();
+        setRawRestaurants(restoResult.restaurants);
+        setServerConnected(restoResult.fromServer);
         return { ok: true, user: res.user };
       }
       return { ok: false, error: res.error ?? "Registrasi gagal." };
@@ -214,6 +226,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   }, []);
 
+  const updateApiBaseUrl = useCallback(async (rawUrl: string) => {
+    const normalized = await saveApiBaseUrl(rawUrl);
+    setApiBaseUrl(normalized);
+    const restoResult = await getAllRestaurants();
+    setRawRestaurants(restoResult.restaurants);
+    setServerConnected(restoResult.fromServer);
+    return normalized;
+  }, []);
+
   const updateCampusConfig = useCallback(async (config: CampusConfig) => {
     await saveCampusConfig(config);
     setCampusConfig(config);
@@ -225,31 +246,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLocationSource("campus-default");
   }, []);
 
-  const addToCart = useCallback(
-    (food: Food, restaurant: Restaurant) => {
-      let switchedRestaurant = false;
-      setCart((prev) => {
-        if (
-          prev.length > 0 &&
-          prev[0].restaurant.restaurant_id !== restaurant.restaurant_id
-        ) {
-          switchedRestaurant = true;
-          return [{ food, restaurant, quantity: 1 }];
-        }
-        const existing = prev.find((i) => i.food.food_id === food.food_id);
-        if (existing) {
-          return prev.map((i) =>
-            i.food.food_id === food.food_id
-              ? { ...i, quantity: i.quantity + 1 }
-              : i
-          );
-        }
-        return [...prev, { food, restaurant, quantity: 1 }];
-      });
-      return { switchedRestaurant };
-    },
-    []
-  );
+  const addToCart = useCallback((food: Food, restaurant: Restaurant) => {
+    let switchedRestaurant = false;
+    setCart((prev) => {
+      if (
+        prev.length > 0 &&
+        prev[0].restaurant.restaurant_id !== restaurant.restaurant_id
+      ) {
+        switchedRestaurant = true;
+        return [{ food, restaurant, quantity: 1 }];
+      }
+      const existing = prev.find((i) => i.food.food_id === food.food_id);
+      if (existing) {
+        return prev.map((i) =>
+          i.food.food_id === food.food_id
+            ? { ...i, quantity: i.quantity + 1 }
+            : i
+        );
+      }
+      return [...prev, { food, restaurant, quantity: 1 }];
+    });
+    return { switchedRestaurant };
+  }, []);
 
   const updateCartQty = useCallback((foodId: number, delta: number) => {
     setCart((prev) =>
@@ -278,25 +296,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [cart]
   );
 
-  const resetDemoData = useCallback(async () => {
-    await resetDemoDatabase();
-    setCart([]);
-    const [savedCampus, restoList, demoUser] = await Promise.all([
-      getCampusConfig(),
-      getAllRestaurants(),
-      loginDemoAccount(),
-    ]);
-    setCampusConfig(savedCampus);
-    setUserLocation({
-      latitude: savedCampus.latitude,
-      longitude: savedCampus.longitude,
-    });
-    setLocationLabel(savedCampus.name);
-    setLocationSource("campus-default");
-    setRawRestaurants(restoList);
-    setUser(demoUser);
-  }, []);
-
   const cartCount = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
     [cart]
@@ -312,6 +311,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const value: AppContextValue = {
     isReady,
     user,
+    apiBaseUrl,
+    serverConnected,
     campusConfig,
     userLocation,
     locationLabel,
@@ -325,6 +326,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     login,
     register,
     logout,
+    updateApiBaseUrl,
     refreshGpsLocation,
     updateCampusConfig,
     addToCart,
@@ -333,7 +335,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     clearCart,
     getFoodQtyInCart,
     reloadRestaurants,
-    resetDemoData,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

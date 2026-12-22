@@ -1,6 +1,6 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { router, useLocalSearchParams } from "expo-router";
-import React, { useEffect, useMemo, useState } from "react";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -21,8 +21,19 @@ import { formatDistance } from "@/utils/gis";
 export default function ExploreMapScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ focusId?: string }>();
-  const { restaurants, userLocation, isLocating, refreshGpsLocation } =
-    useApp();
+  const {
+    restaurants,
+    userLocation,
+    isLocating,
+    refreshGpsLocation,
+    reloadRestaurants,
+  } = useApp();
+
+  useFocusEffect(
+    useCallback(() => {
+      reloadRestaurants();
+    }, [reloadRestaurants])
+  );
 
   const [searchQuery, setSearchQuery] = useState("");
   const [radiusKm, setRadiusKm] = useState<number | null>(2);

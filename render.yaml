@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: naveats-web-admin
+    runtime: docker
+    plan: free
+    dockerfilePath: ./web-admin/Dockerfile
+    dockerContext: ./web-admin
+    healthCheckPath: /api/health.php
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: DB_SSLMODE
+        value: require

@@ -1,7 +1,7 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
-import { Image, Pressable, ScrollView, Text, View } from "react-native";
+import { Image, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useApp } from "@/context/AppContext";
@@ -44,20 +44,28 @@ export default function OrdersScreen() {
   const { user } = useApp();
   const [tab, setTab] = useState<"active" | "history">("active");
   const [orders, setOrders] = useState<OrderWithRelations[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const fetchOrders = useCallback(async () => {
+    if (!user) return;
+    const rows = await getOrdersByUser(user.user_id);
+    setOrders(rows);
+  }, [user]);
 
   useFocusEffect(
     useCallback(() => {
-      let mounted = true;
-      (async () => {
-        if (!user) return;
-        const rows = await getOrdersByUser(user.user_id);
-        if (mounted) setOrders(rows);
-      })();
-      return () => {
-        mounted = false;
-      };
-    }, [user])
+      fetchOrders();
+    }, [fetchOrders])
   );
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await fetchOrders();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const visibleOrders = useMemo(() => {
     if (tab === "active") {
@@ -131,6 +139,14 @@ export default function OrdersScreen() {
 
         <ScrollView
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              tintColor={COLORS.primary}
+              colors={[COLORS.primary]}
+            />
+          }
           contentContainerStyle={{ gap: 12, paddingBottom: 28 }}
         >
           {visibleOrders.length === 0 ? (

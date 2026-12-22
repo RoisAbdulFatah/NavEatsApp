@@ -88,10 +88,6 @@ export default function TabsLayout() {
     return <Redirect href="/login" />;
   }
 
-  if (user.role === "Admin Demo") {
-    return <Redirect href="/admin" />;
-  }
-
   return (
     <Tabs
       screenOptions={{ headerShown: false }}

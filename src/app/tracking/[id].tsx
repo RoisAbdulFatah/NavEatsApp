@@ -13,7 +13,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TrackingMapWebView } from "@/components/TrackingMapWebView";
-import { useApp } from "@/context/AppContext";
 import {
   getOrderWithDetails,
   recordDeliveryLocation,
@@ -51,10 +50,9 @@ function statusToStepIndex(status: OrderStatus): number {
 
 export default function OrderTrackingScreen() {
   const insets = useSafeAreaInsets();
-  const { user } = useApp();
   const { id } = useLocalSearchParams<{ id: string }>();
   const orderId = Number(id);
-  const backRoute = user?.role === "Admin Demo" ? "/admin" : "/(tabs)/orders";
+  const backRoute = "/(tabs)/orders" as const;
 
   const [order, setOrder] = useState<OrderWithRelations | null>(null);
   const [route, setRoute] = useState<RouteResult | null>(null);
@@ -99,6 +97,21 @@ export default function OrderTrackingScreen() {
       active = false;
     };
   }, [orderId]);
+
+  // Polling sinkronisasi status dari Web Admin PHP setiap 4 detik
+  useEffect(() => {
+    if (!order || status === "Selesai") return;
+    const poll = setInterval(async () => {
+      const latest = await getOrderWithDetails(order.order_id);
+      if (latest && latest.status !== status) {
+        setStatus(latest.status);
+        if (latest.status === "Selesai") setProgress(1);
+        else if (latest.status === "Diantar") setProgress((p) => Math.max(p, 0.45));
+        else if (latest.status === "Dimasak") setProgress((p) => Math.max(p, 0.15));
+      }
+    }, 4000);
+    return () => clearInterval(poll);
+  }, [order, status]);
 
   // Simulasi pergerakan kurir secara dinamis sepanjang rute OSRM
   useEffect(() => {

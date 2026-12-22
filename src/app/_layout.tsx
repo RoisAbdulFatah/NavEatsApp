@@ -60,7 +60,6 @@ function RootNavigator() {
         <Stack.Screen name="restaurant/[id]" />
         <Stack.Screen name="cart" />
         <Stack.Screen name="tracking/[id]" />
-        <Stack.Screen name="admin" />
       </Stack>
     </>
   );

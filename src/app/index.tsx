@@ -8,8 +8,5 @@ export default function IndexGate() {
   if (!user) {
     return <Redirect href="/login" />;
   }
-  if (user.role === "Admin Demo") {
-    return <Redirect href="/admin" />;
-  }
   return <Redirect href="/(tabs)" />;
 }

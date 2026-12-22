@@ -41,3 +41,6 @@ example
 # generated native folders
 /ios
 /android
+
+# Kredensial database cloud (jangan di-upload ke GitHub)
+web-admin/config/database.local.php

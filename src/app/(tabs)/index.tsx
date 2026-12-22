@@ -1,10 +1,11 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { router } from "expo-router";
-import React, { useEffect, useMemo, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Image,
   Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   Text,
   TextInput,
@@ -26,6 +27,7 @@ export default function HomeScreen() {
     campusConfig,
     locationLabel,
     updateCampusConfig,
+    reloadRestaurants,
     cartCount,
   } = useApp();
 
@@ -34,6 +36,22 @@ export default function HomeScreen() {
   const [searchQuery, setSearchQuery] = useState("");
   const [matchedIds, setMatchedIds] = useState<number[] | null>(null);
   const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      reloadRestaurants();
+    }, [reloadRestaurants])
+  );
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await reloadRestaurants();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -131,6 +149,14 @@ export default function HomeScreen() {
       {/* Scrollable Body */}
       <ScrollView
         className="flex-1 bg-canvas"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={COLORS.primary}
+            colors={[COLORS.primary]}
+          />
+        }
         contentContainerStyle={{
           paddingHorizontal: 16,
           paddingTop: 16,

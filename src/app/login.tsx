@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -15,11 +16,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { NavEatsLogo } from "@/components/NavEatsLogo";
 import { useApp } from "@/context/AppContext";
+import { testApiConnection } from "@/db/database";
 import { CARD_SHADOW, COLORS } from "@/theme/tokens";
-import type { UserRole } from "@/types/models";
 
 export default function LoginScreen() {
-  const { login, register } = useApp();
+  const { login, register, apiBaseUrl, updateApiBaseUrl } = useApp();
   const [mode, setMode] = useState<"login" | "register">("login");
 
   // Login state
@@ -27,14 +28,22 @@ export default function LoginScreen() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
-  // Register state
+  // Register state (khusus Pelanggan; Admin hanya melalui Web Admin PHP)
   const [regName, setRegName] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
-  const [regRole, setRegRole] = useState<UserRole>("Pelanggan");
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // Modal Pengaturan URL Server PHP
+  const [serverModalOpen, setServerModalOpen] = useState(false);
+  const [serverInput, setServerInput] = useState(apiBaseUrl);
+  const [testingServer, setTestingServer] = useState(false);
+  const [serverFeedback, setServerFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   const isLogin = mode === "login";
 
@@ -46,15 +55,11 @@ export default function LoginScreen() {
     }
     setLoading(true);
     try {
-      const loggedIn = await login(email, password);
-      if (loggedIn) {
-        if (loggedIn.role === "Admin Demo") {
-          router.replace("/admin");
-        } else {
-          router.replace("/(tabs)");
-        }
+      const res = await login(email, password);
+      if (res.user) {
+        router.replace("/(tabs)");
       } else {
-        setErrorMsg("Email atau kata sandi tidak cocok.");
+        setErrorMsg(res.error ?? "Email atau kata sandi tidak cocok.");
       }
     } finally {
       setLoading(false);
@@ -77,20 +82,33 @@ export default function LoginScreen() {
         nama: regName,
         email: regEmail,
         password: regPassword,
-        role: regRole,
       });
       if (res.ok && res.user) {
-        if (res.user.role === "Admin Demo") {
-          router.replace("/admin");
-        } else {
-          router.replace("/(tabs)");
-        }
+        router.replace("/(tabs)");
       } else {
         setErrorMsg(res.error ?? "Gagal mendaftar.");
       }
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleTestServer = async () => {
+    setTestingServer(true);
+    setServerFeedback(null);
+    try {
+      const res = await testApiConnection(serverInput);
+      setServerFeedback({ ok: res.ok, text: res.message });
+    } finally {
+      setTestingServer(false);
+    }
+  };
+
+  const handleSaveServer = async () => {
+    const saved = await updateApiBaseUrl(serverInput);
+    setServerInput(saved);
+    setServerModalOpen(false);
+    setErrorMsg(null);
   };
 
   return (
@@ -104,13 +122,30 @@ export default function LoginScreen() {
             flexGrow: 1,
             justifyContent: "space-between",
             paddingHorizontal: 16,
-            paddingVertical: 24,
+            paddingVertical: 20,
           }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          {/* Top Server API Button */}
+          <View className="flex-row justify-end">
+            <Pressable
+              onPress={() => {
+                setServerInput(apiBaseUrl);
+                setServerFeedback(null);
+                setServerModalOpen(true);
+              }}
+              className="flex-row items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface border border-border active:bg-primary-tint"
+            >
+              <MaterialIcons name="dns" size={14} color={COLORS.primary} />
+              <Text className="font-label text-[11px] text-primary">
+                Server API
+              </Text>
+            </Pressable>
+          </View>
+
           {/* Top Brand Header */}
-          <View className="items-center pt-6 pb-4 gap-2">
+          <View className="items-center pt-2 pb-4 gap-2">
             <NavEatsLogo size={64} />
             <View className="items-center gap-1 mt-1">
               <Text className="font-headline text-[22px] leading-7 text-text-primary tracking-[-0.3px]">
@@ -236,7 +271,6 @@ export default function LoginScreen() {
                   </View>
                 </View>
 
-                {/* Primary Submit Button Only */}
                 <View className="pt-1">
                   <Pressable
                     onPress={handleLogin}
@@ -297,36 +331,6 @@ export default function LoginScreen() {
                   />
                 </View>
 
-                <View className="gap-1">
-                  <Text className="font-label text-[12px] text-text-primary">
-                    Hak Akses
-                  </Text>
-                  <View className="flex-row p-1 rounded-md bg-canvas border border-border gap-1">
-                    {(["Pelanggan", "Admin Demo"] as UserRole[]).map((role) => {
-                      const active = regRole === role;
-                      return (
-                        <Pressable
-                          key={role}
-                          onPress={() => setRegRole(role)}
-                          className={`flex-1 py-2 rounded-sm items-center ${
-                            active ? "bg-primary-tint" : "bg-transparent"
-                          }`}
-                        >
-                          <Text
-                            className={`font-label text-[12px] ${
-                              active
-                                ? "text-on-primary-tint"
-                                : "text-text-secondary"
-                            }`}
-                          >
-                            {role === "Admin Demo" ? "Admin" : role}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-
                 <Pressable
                   onPress={handleRegister}
                   disabled={loading}
@@ -336,7 +340,7 @@ export default function LoginScreen() {
                     <ActivityIndicator color={COLORS.onPrimary} size="small" />
                   ) : (
                     <Text className="font-label-semibold text-[14px] text-on-primary">
-                      Buat Akun
+                      Buat Akun Pelanggan
                     </Text>
                   )}
                 </Pressable>
@@ -362,6 +366,88 @@ export default function LoginScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Modal Pengaturan Alamat Server PHP */}
+      <Modal
+        visible={serverModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setServerModalOpen(false)}
+      >
+        <View className="flex-1 bg-black/40 justify-end">
+          <View className="bg-surface rounded-t-xl p-5 gap-3.5">
+            <View className="flex-row items-center justify-between">
+              <Text className="font-title-bold text-[17px] text-text-primary">
+                Atur Alamat Server PHP
+              </Text>
+              <Pressable onPress={() => setServerModalOpen(false)}>
+                <MaterialIcons
+                  name="close"
+                  size={22}
+                  color={COLORS.textSecondary}
+                />
+              </Pressable>
+            </View>
+
+            <Text className="font-body text-[12px] text-text-secondary">
+              Masukkan URL server PHP Render (contoh:
+              https://naveats-web-admin.onrender.com/api).
+            </Text>
+
+            <TextInput
+              value={serverInput}
+              onChangeText={setServerInput}
+              placeholder="http://192.168.1.2:8000/api"
+              placeholderTextColor={COLORS.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              className="w-full px-3 py-3 rounded-md bg-canvas border border-border font-mono text-[12px] text-text-primary"
+            />
+
+            {serverFeedback ? (
+              <View
+                className={`rounded-md px-3 py-2.5 ${
+                  serverFeedback.ok ? "bg-success-tint" : "bg-danger-tint"
+                }`}
+              >
+                <Text
+                  className={`font-label text-[12px] ${
+                    serverFeedback.ok
+                      ? "text-on-success-tint"
+                      : "text-on-danger-tint"
+                  }`}
+                >
+                  {serverFeedback.text}
+                </Text>
+              </View>
+            ) : null}
+
+            <View className="flex-row gap-2.5 pt-1">
+              <Pressable
+                onPress={handleTestServer}
+                disabled={testingServer}
+                className="flex-1 py-3 rounded-md bg-surface border border-border items-center"
+              >
+                {testingServer ? (
+                  <ActivityIndicator size="small" color={COLORS.primary} />
+                ) : (
+                  <Text className="font-label-semibold text-[13px] text-primary">
+                    Tes Koneksi
+                  </Text>
+                )}
+              </Pressable>
+              <Pressable
+                onPress={handleSaveServer}
+                className="flex-1 py-3 rounded-md bg-primary items-center"
+              >
+                <Text className="font-label-semibold text-[13px] text-on-primary">
+                  Simpan URL
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }

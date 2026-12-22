@@ -2,18 +2,19 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import React, { useCallback, useState } from "react";
 import {
-  Alert,
+  ActivityIndicator,
   Modal,
   Pressable,
   ScrollView,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { CAMPUS_PRESETS } from "@/config/campus";
 import { useApp } from "@/context/AppContext";
-import { getGisStatistics } from "@/db/database";
+import { getGisStatistics, testApiConnection } from "@/db/database";
 import { CARD_SHADOW, COLORS } from "@/theme/tokens";
 import type { GisStatistics } from "@/types/models";
 import { formatCoordinate } from "@/utils/gis";
@@ -29,22 +30,31 @@ function getInitials(name: string): string {
 export default function ProfileScreen() {
   const {
     user,
+    apiBaseUrl,
+    serverConnected,
     userLocation,
     campusConfig,
     updateCampusConfig,
-    resetDemoData,
+    updateApiBaseUrl,
     logout,
   } = useApp();
 
   const [stats, setStats] = useState<GisStatistics>({
-    totalRestaurants: 12,
-    totalFoods: 32,
-    totalTransactions: 2,
-    averageDistanceKm: 1.4,
+    totalRestaurants: 0,
+    totalFoods: 0,
+    totalTransactions: 0,
+    averageDistanceKm: 0,
     categoryDistribution: [],
   });
 
   const [locationModalVisible, setLocationModalVisible] = useState(false);
+  const [serverModalVisible, setServerModalVisible] = useState(false);
+  const [serverInput, setServerInput] = useState(apiBaseUrl);
+  const [testingServer, setTestingServer] = useState(false);
+  const [serverFeedback, setServerFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   const loadStats = useCallback(async () => {
     const data = await getGisStatistics(
@@ -61,23 +71,22 @@ export default function ProfileScreen() {
     }, [loadStats])
   );
 
-  const handleResetDemo = () => {
-    Alert.alert(
-      "Reset Data Demo",
-      "Seluruh data lokal SQLite akan dikembalikan ke 12 restoran Bandung, 32 menu, dan pesanan awal. Lanjutkan?",
-      [
-        { text: "Batal", style: "cancel" },
-        {
-          text: "Reset",
-          style: "destructive",
-          onPress: async () => {
-            await resetDemoData();
-            await loadStats();
-            Alert.alert("Berhasil", "Data demo berhasil dikembalikan.");
-          },
-        },
-      ]
-    );
+  const handleTestServer = async () => {
+    setTestingServer(true);
+    setServerFeedback(null);
+    try {
+      const res = await testApiConnection(serverInput);
+      setServerFeedback({ ok: res.ok, text: res.message });
+    } finally {
+      setTestingServer(false);
+    }
+  };
+
+  const handleSaveServer = async () => {
+    const saved = await updateApiBaseUrl(serverInput);
+    setServerInput(saved);
+    setServerModalVisible(false);
+    await loadStats();
   };
 
   const handleLogout = async () => {
@@ -126,7 +135,7 @@ export default function ProfileScreen() {
               </Text>
               <View className="px-2 py-0.5 rounded-full bg-primary-tint">
                 <Text className="font-label text-[11px] text-on-primary-tint">
-                  {user?.role ?? "Pelanggan"}
+                  Pelanggan
                 </Text>
               </View>
             </View>
@@ -294,18 +303,33 @@ export default function ProfileScreen() {
           </Pressable>
 
           <Pressable
-            onPress={handleResetDemo}
+            onPress={() => {
+              setServerInput(apiBaseUrl);
+              setServerFeedback(null);
+              setServerModalVisible(true);
+            }}
             className="px-4 py-3.5 flex-row items-center justify-between border-b border-border active:bg-canvas"
           >
-            <View className="flex-row items-center gap-3">
-              <MaterialIcons
-                name="restart-alt"
-                size={20}
-                color={COLORS.primary}
-              />
-              <Text className="font-title text-[15px] text-text-primary">
-                Reset Data Demo
-              </Text>
+            <View className="flex-row items-center gap-3 flex-1">
+              <MaterialIcons name="dns" size={20} color={COLORS.primary} />
+              <View className="flex-1">
+                <View className="flex-row items-center gap-2">
+                  <Text className="font-title text-[15px] text-text-primary">
+                    Server API PHP
+                  </Text>
+                  <View
+                    className={`w-2 h-2 rounded-full ${
+                      serverConnected ? "bg-success" : "bg-danger"
+                    }`}
+                  />
+                </View>
+                <Text
+                  numberOfLines={1}
+                  className="font-mono text-[11px] text-text-secondary"
+                >
+                  {apiBaseUrl}
+                </Text>
+              </View>
             </View>
             <MaterialIcons
               name="chevron-right"
@@ -324,7 +348,7 @@ export default function ProfileScreen() {
         </View>
       </ScrollView>
 
-      {/* Modal: Hanya 2 Pilihan Titik Koordinat (Universitas Langlangbuana Bandung & Rumah) */}
+      {/* Modal: Hanya 2 Pilihan Titik Koordinat */}
       <Modal
         visible={locationModalVisible}
         transparent
@@ -346,11 +370,6 @@ export default function ProfileScreen() {
               </Pressable>
             </View>
 
-            <Text className="font-body text-[13px] text-text-secondary">
-              Pilih salah satu titik koordinat untuk menghitung jarak restoran
-              di sekitar Bandung:
-            </Text>
-
             <View className="gap-2.5">
               {CAMPUS_PRESETS.map((preset) => {
                 const isSelected = campusConfig.name === preset.name;
@@ -370,9 +389,7 @@ export default function ProfileScreen() {
                     <View className="flex-row items-center gap-3 flex-1 pr-2">
                       <View className="w-10 h-10 rounded-full bg-primary-tint items-center justify-center">
                         <MaterialIcons
-                          name={
-                            preset.name === "Rumah" ? "home" : "school"
-                          }
+                          name={preset.name === "Rumah" ? "home" : "school"}
                           size={20}
                           color={COLORS.primary}
                         />
@@ -399,6 +416,88 @@ export default function ProfileScreen() {
                   </Pressable>
                 );
               })}
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal: Atur Server API PHP */}
+      <Modal
+        visible={serverModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setServerModalVisible(false)}
+      >
+        <View className="flex-1 bg-black/40 justify-end">
+          <View className="bg-surface rounded-t-xl p-5 gap-3.5">
+            <View className="flex-row items-center justify-between">
+              <Text className="font-title-bold text-[17px] text-text-primary">
+                Atur Alamat Server PHP
+              </Text>
+              <Pressable onPress={() => setServerModalVisible(false)}>
+                <MaterialIcons
+                  name="close"
+                  size={22}
+                  color={COLORS.textSecondary}
+                />
+              </Pressable>
+            </View>
+
+            <Text className="font-body text-[12px] text-text-secondary">
+              Masukkan URL server PHP Render (https://...onrender.com/api) atau
+              IP lokal agar sinkron dengan Web Admin &amp; Supabase PostGIS.
+            </Text>
+
+            <TextInput
+              value={serverInput}
+              onChangeText={setServerInput}
+              placeholder="http://192.168.1.2:8000/api"
+              placeholderTextColor={COLORS.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              className="w-full px-3 py-3 rounded-md bg-canvas border border-border font-mono text-[12px] text-text-primary"
+            />
+
+            {serverFeedback ? (
+              <View
+                className={`rounded-md px-3 py-2.5 ${
+                  serverFeedback.ok ? "bg-success-tint" : "bg-danger-tint"
+                }`}
+              >
+                <Text
+                  className={`font-label text-[12px] ${
+                    serverFeedback.ok
+                      ? "text-on-success-tint"
+                      : "text-on-danger-tint"
+                  }`}
+                >
+                  {serverFeedback.text}
+                </Text>
+              </View>
+            ) : null}
+
+            <View className="flex-row gap-2.5 pt-1">
+              <Pressable
+                onPress={handleTestServer}
+                disabled={testingServer}
+                className="flex-1 py-3 rounded-md bg-surface border border-border items-center"
+              >
+                {testingServer ? (
+                  <ActivityIndicator size="small" color={COLORS.primary} />
+                ) : (
+                  <Text className="font-label-semibold text-[13px] text-primary">
+                    Tes Koneksi
+                  </Text>
+                )}
+              </Pressable>
+              <Pressable
+                onPress={handleSaveServer}
+                className="flex-1 py-3 rounded-md bg-primary items-center"
+              >
+                <Text className="font-label-semibold text-[13px] text-on-primary">
+                  Simpan URL
+                </Text>
+              </Pressable>
             </View>
           </View>
         </View>
